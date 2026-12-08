@@ -1,5 +1,3 @@
-"""Direct loader for processed TUEV event pickle samples."""
-
 import pickle
 from pathlib import Path
 
@@ -9,7 +7,6 @@ from torch.utils.data import Dataset
 from src.data.electrode_geometry import (
     CHB_MIT_16_CHANNELS,
     resolve_channel_coordinates,
-    resolve_channel_regions,
 )
 
 
@@ -44,16 +41,10 @@ class TUEVDataset(Dataset):
         self.channel_coordinates, _ = resolve_channel_coordinates(
             self.channel_names
         )
-        self.channel_region_ids = resolve_channel_regions(
-            self.channel_names
-        )
         self.channel_validity = torch.ones(16, dtype=torch.bool)
 
     def __len__(self):
         return len(self.files)
-
-    def enable_coordinate_only_channels(self):
-        """All stored TUEV channels are already coordinate-enabled."""
 
     def __getitem__(self, index):
         path = self.files[index]
@@ -70,7 +61,6 @@ class TUEVDataset(Dataset):
         return {
             "x": torch.as_tensor(signal, dtype=torch.float32) / 100.0,
             "channel_coordinates": self.channel_coordinates,
-            "channel_region_ids": self.channel_region_ids,
             "channel_validity": self.channel_validity,
             "label": torch.tensor(label, dtype=torch.long),
             "subject_id": self.subject_ids[index],

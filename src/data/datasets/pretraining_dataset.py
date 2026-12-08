@@ -1,6 +1,3 @@
-"""Distributed loader for the processed TUEG LMDB."""
-
-import hashlib
 import pickle
 import random
 
@@ -27,23 +24,8 @@ class PretrainingDataset(Dataset):
         )
         with self.database.begin(write=False) as transaction:
             self.keys = pickle.loads(transaction.get(b'__keys__'))
-            entries = transaction.stat()['entries']
-        database_info = self.database.info()
         self.database.close()
         self.database = None
-
-        key_hasher = hashlib.sha256()
-        for key in self.keys:
-            encoded = key.encode()
-            key_hasher.update(len(encoded).to_bytes(8, 'big'))
-            key_hasher.update(encoded)
-        self.fingerprint = {
-            'num_samples': len(self.keys),
-            'lmdb_entries': entries,
-            'ordered_keys_sha256': key_hasher.hexdigest(),
-            'last_txnid': database_info['last_txnid'],
-            'last_pgno': database_info['last_pgno'],
-        }
 
     def _database(self):
         if self.database is None:

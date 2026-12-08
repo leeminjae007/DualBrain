@@ -1,5 +1,3 @@
-"""EEG [B,C,L] → 시간/주파수 토큰 [B,C,T,200]."""
-
 import torch
 from torch import nn
 
@@ -36,7 +34,6 @@ class Tokenizer(nn.Module):
     def forward(self, signals):
         batch, channels, length = signals.shape
         patch_count = length // self.patch_samples
-        # [B,C,L] → [B*C*T,1,P]. 각 패치를 독립적으로 처리한다.
         patches = signals.reshape(batch * channels * patch_count, 1, self.patch_samples)
         time_features = self.time_convolutions(patches).flatten(start_dim=1)
         time_features = self.time_projection(time_features)

@@ -1,5 +1,3 @@
-"""Direct loader for processed SEED-V LMDB samples."""
-
 from src.data.datasets.processed_dataset import SplitLMDBDataset
 from src.data.electrode_geometry import SEED_V_62_CHANNELS
 

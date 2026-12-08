@@ -1,5 +1,3 @@
-"""Direct loader for processed HMC 30-second sleep-stage epochs."""
-
 import pickle
 from pathlib import Path
 
@@ -8,13 +6,10 @@ from torch.utils.data import Dataset
 
 from src.data.electrode_geometry import (
     resolve_channel_coordinates,
-    resolve_channel_regions,
 )
 
 
 class HMCDataset(Dataset):
-    """Load the subject-disjoint HMC pickle splits produced by preprocessing."""
-
     channel_names = ("F4", "C4", "O2", "C3")
     sample_rate = 200
     num_outputs = 5
@@ -27,9 +22,8 @@ class HMCDataset(Dataset):
         self.channel_coordinates, coordinate_validity = (
             resolve_channel_coordinates(self.channel_names)
         )
-        self.channel_region_ids = resolve_channel_regions(self.channel_names)
         self.channel_validity = torch.ones(len(self.channel_names), dtype=torch.bool)
-        unresolved = ~coordinate_validity | self.channel_region_ids.lt(0)
+        unresolved = ~coordinate_validity
         if unresolved.any():
             missing = [
                 name for name, invalid in zip(
@@ -40,9 +34,6 @@ class HMCDataset(Dataset):
 
     def __len__(self):
         return len(self.files)
-
-    def enable_coordinate_only_channels(self):
-        """All four HMC channels are already coordinate-enabled."""
 
     def __getitem__(self, index):
         path = self.files[index]
@@ -64,7 +55,6 @@ class HMCDataset(Dataset):
         return {
             "x": torch.as_tensor(signal, dtype=torch.float32) / 100.0,
             "channel_coordinates": self.channel_coordinates,
-            "channel_region_ids": self.channel_region_ids,
             "channel_validity": self.channel_validity,
             "label": torch.tensor(label, dtype=torch.long),
             "subject_id": self.subject_ids[index],

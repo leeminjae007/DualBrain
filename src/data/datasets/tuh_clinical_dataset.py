@@ -1,5 +1,3 @@
-"""Window reader for processed TUH seizure and slowing corpora."""
-
 import csv
 from functools import lru_cache
 from pathlib import Path
@@ -8,7 +6,7 @@ import numpy as np
 import torch
 from torch.utils.data import Dataset
 
-from src.data.electrode_geometry import resolve_channel_coordinates, resolve_channel_regions
+from src.data.electrode_geometry import resolve_channel_coordinates
 
 
 CHANNELS = ("FP1", "FP2", "F3", "F4", "C3", "C4", "P3", "P4", "O1", "O2",
@@ -34,13 +32,9 @@ class _TUHClinicalDataset(Dataset):
         self.subject_ids = tuple(row["subject"] for row in self.rows)
         self.recording_ids = tuple(row["recording"] for row in self.rows)
         self.channel_coordinates, _ = resolve_channel_coordinates(self.channel_names)
-        self.channel_region_ids = resolve_channel_regions(self.channel_names)
 
     def __len__(self):
         return len(self.rows)
-
-    def enable_coordinate_only_channels(self):
-        pass
 
     def __getitem__(self, index):
         row = self.rows[index]
@@ -53,7 +47,6 @@ class _TUHClinicalDataset(Dataset):
         validity = torch.tensor([(bits & (1 << i)) != 0 for i in range(19)], dtype=torch.bool)
         return {"x": torch.from_numpy(signal) / 100.0,
                 "channel_coordinates": self.channel_coordinates,
-                "channel_region_ids": self.channel_region_ids,
                 "channel_validity": validity,
                 "label": torch.tensor(int(row["label"]), dtype=torch.long),
                 "subject_id": row["subject"],
@@ -64,8 +57,3 @@ class _TUHClinicalDataset(Dataset):
 class TUSZDataset(_TUHClinicalDataset):
     num_outputs = 1
     task = "binary"
-
-
-class TUSLDataset(_TUHClinicalDataset):
-    num_outputs = 3
-    task = "multiclass"

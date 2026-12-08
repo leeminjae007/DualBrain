@@ -1,8 +1,0 @@
-base_config: configs/pretrain.yaml
-ablation:
-  name: pe_reve4d
-  encoder: mjde
-  position: reve4d
-  pe_scope: both
-  reve_freqs: 4
-  reve_noise_ratio: 0.0

@@ -1,5 +1,3 @@
-"""Direct loader for processed PhysioNet motor-imagery LMDB samples."""
-
 from src.data.datasets.processed_dataset import SplitLMDBDataset
 
 

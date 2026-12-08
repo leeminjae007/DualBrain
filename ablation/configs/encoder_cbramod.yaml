@@ -1,7 +1,0 @@
-base_config: configs/pretrain.yaml
-ablation:
-  name: encoder_cbramod
-  encoder: cbramod
-  position: shpe
-  pe_scope: both
-  depth: 12

@@ -1,18 +1,10 @@
-"""원본과 같은 threshold 0.5, PR 곡선 사다리꼴 면적, BAcc/Kappa/R2."""
-
 import numpy as np
 from sklearn.metrics import (auc, balanced_accuracy_score, cohen_kappa_score,
-                             f1_score, mean_squared_error, precision_recall_curve,
-                             r2_score, roc_auc_score)
+                             f1_score, precision_recall_curve, roc_auc_score)
 
 
 def metrics(task, logits, labels):
     truth = labels.numpy()
-    if task == "regression":
-        prediction = logits.float().numpy()
-        return {"pearson": float(np.corrcoef(truth, prediction)[0, 1]),
-                "r2": float(r2_score(truth, prediction)),
-                "rmse": float(mean_squared_error(truth, prediction, squared=False))}
     if task == "binary":
         probability = logits.float().sigmoid().numpy()
         prediction = (probability >= 0.5).astype(np.int64)

@@ -1,6 +1,0 @@
-base_config: configs/pretrain.yaml
-ablation:
-  name: pe_channel_id
-  encoder: mjde
-  position: channel_id
-  pe_scope: both

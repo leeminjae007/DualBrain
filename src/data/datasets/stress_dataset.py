@@ -1,5 +1,3 @@
-"""Direct loader for processed mental-arithmetic stress LMDB samples."""
-
 from src.data.datasets.processed_dataset import SplitLMDBDataset
 
 

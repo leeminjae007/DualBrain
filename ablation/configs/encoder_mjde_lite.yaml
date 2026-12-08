@@ -1,6 +1,0 @@
-base_config: configs/pretrain.yaml
-ablation:
-  name: encoder_mjde_lite
-  encoder: mjde_lite
-  position: shpe
-  pe_scope: both

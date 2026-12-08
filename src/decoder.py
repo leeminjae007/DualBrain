@@ -1,5 +1,3 @@
-"""Target 블록마다 context를 반복하고 [context, mask+PE] sequence를 복원한다."""
-
 import torch
 from torch import nn
 
@@ -61,7 +59,6 @@ class Decoder(nn.Module):
         target_count = int(masks["target_blocks"][0, 0].sum())
         context_count = context.shape[1]
         width = projected.shape[-1]
-        # [B,blocks*targets,D] → [B*blocks,targets,D]. Target는 raw 값 대신 mask token을 받는다.
         targets = target_positions.reshape(batch * blocks, target_count, width) + self.mask_token
         context = context[:, None].expand(-1, blocks, -1, -1)
         context = context.reshape(batch * blocks, context_count, width)
