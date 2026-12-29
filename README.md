@@ -80,30 +80,39 @@ python pretrain.py --data-dir /path/to/pretrain-lmdb --output runs/pretrain
 
 The default run saves `runs/pretrain/checkpoint-epoch-0040.pth` after 40 epochs. For multi-GPU training, launch with `torchrun --nproc_per_node=4 pretrain.py --distributed` and the same data and output arguments. To resume an interrupted run, add `--resume runs/pretrain/last.pth`.
 
-### Fine-tune on CHB-MIT
+### Downstream fine-tuning
 
-Use a directory with `train/`, `val/`, and `test/` subdirectories. Each `.pkl` file contains `X` (16 channels × 2,560 samples at 256 Hz) and `y` (0 or 1). The [CHB-MIT reader](src/data/datasets/chb_dataset.py) resamples each segment to 2,000 samples. Match the channel order in [CHB_MIT_16_CHANNELS](src/data/electrode_geometry.py).
+All 11 datasets use [finetune.py](finetune.py). Choose a dataset ID below and follow its linked reader for the expected input format. The [registry](src/data/datasets/registry.py) defines the model input dimensions and output classes.
+
+| Task | Dataset | `--dataset` | Classes |
+| --- | --- | --- | ---: |
+| Seizure detection | [CHB-MIT](src/data/datasets/chb_dataset.py) | `chb` | 2 |
+| Seizure detection | [Siena](src/data/datasets/siena_dataset.py) | `siena` | 2 |
+| Seizure detection | [TUSZ](src/data/datasets/tuh_clinical_dataset.py) | `tusz` | 2 |
+| Abnormal EEG detection | [TUAB](src/data/datasets/tuab_dataset.py) | `tuab` | 2 |
+| Event classification | [TUEV](src/data/datasets/tuev_dataset.py) | `tuev` | 6 |
+| Sleep staging | [ISRUC](src/data/datasets/isruc_dataset.py) | `isruc` | 5 |
+| Sleep staging | [HMC](src/data/datasets/hmc_dataset.py) | `hmc` | 5 |
+| Emotion recognition | [FACED](src/data/datasets/faced_dataset.py) | `faced` | 9 |
+| Emotion recognition | [SEED-V](src/data/datasets/seedv_dataset.py) | `seed-v` | 5 |
+| Mental stress classification | [Mental Arithmetic](src/data/datasets/stress_dataset.py) | `stress` | 2 |
+| Motor imagery | [PhysioNet-MI](src/data/datasets/physio_dataset.py) | `physio` | 4 |
+
+Set `DATASET` to a table ID and `DATA_DIR` to the corresponding processed dataset directory. This example uses a multiclass task:
 
 ```bash
-python finetune.py --dataset chb --data-dir /path/to/chb \
-  --checkpoint runs/pretrain/checkpoint-epoch-0040.pth --output runs/chb
+DATASET=tuev
+DATA_DIR=/path/to/processed/data
+python finetune.py --dataset "$DATASET" --data-dir "$DATA_DIR" \
+  --config configs/downstream.yaml \
+  --checkpoint runs/pretrain/checkpoint-epoch-0040.pth \
+  --output "runs/$DATASET"
 ```
 
-This **fine-tunes the backbone and head**. The training loop selects checkpoints on the validation split and writes test metrics to `runs/chb/result.json`.
+- **Training settings:** [downstream.yaml](configs/downstream.yaml) is a shared template with CHB-MIT defaults. Changing `--dataset` selects a reader and task head, not a new set of learning rates. To use different settings, pass your own YAML with `--config`.
+- **Binary tasks:** For `siena`, `stress`, `tuab`, and `tusz`, append `--class-counts NEGATIVE POSITIVE` using the training split only. For `chb`, override the counts if your split differs. Multiclass tasks ignore these counts.
 
-### Other datasets
-
-The [dataset registry](src/data/datasets/registry.py) defines the following identifiers. Each [reader](src/data/datasets/) expects its own processed format.
-
-| Task | Dataset identifiers |
-| --- | --- |
-| Seizure detection | CHB-MIT (`chb`), Siena (`siena`), TUSZ (`tusz`) |
-| Abnormal EEG and event classification | TUAB (`tuab`), TUEV (`tuev`) |
-| Sleep staging | ISRUC (`isruc`), HMC (`hmc`) |
-| Emotion recognition | FACED (`faced`), SEED-V (`seed-v`) |
-| Mental arithmetic and motor imagery | Mental Arithmetic (`stress`), PhysioNet-MI (`physio`) |
-
-[downstream.yaml](configs/downstream.yaml) contains **CHB-MIT defaults**, not tuned settings for all 11 datasets. Pass a dataset-specific YAML with `--config` and select the reader with `--dataset`. For `siena`, `stress`, `tuab`, and `tusz`, also pass `--class-counts NEGATIVE POSITIVE` using counts from the **training split only**.
+The script fine-tunes both the backbone and the head, selects checkpoints on the validation split, and writes test metrics to `result.json` in the output directory.
 
 ## Repository layout
 
@@ -111,7 +120,7 @@ The [dataset registry](src/data/datasets/registry.py) defines the following iden
 DualBrain/
 ├── pretrain.py       # Masked EEG reconstruction
 ├── finetune.py       # Supervised downstream training and evaluation
-├── configs/          # Pretraining and CHB-MIT defaults
+├── configs/          # Pretraining and fine-tuning settings
 ├── src/
 │   ├── model.py      # Backbone, decoder integration and downstream heads
 │   ├── encoder.py    # Dual-path attention and gated fusion
