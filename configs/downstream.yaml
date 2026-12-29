@@ -1,13 +1,8 @@
-# Example downstream task. Use --dataset and --data-dir for another dataset.
-seed: 42
 data:
   dataset: chb
-  dataset_dir: path
   num_workers: 8
 model:
-  checkpoint: path
   head_dropout: 0.1
-  head_hidden_tokens: null
 optimization:
   epochs: 20
   batch_size_per_gpu: 64
@@ -23,5 +18,4 @@ optimization:
   gradient_clip_norm: 1.0
   class_counts: [285070, 1894]
 runtime:
-  output: outputs/downstream
   log_every_steps: 100
