@@ -1,5 +1,3 @@
-"""Sequence loader for processed ISRUC sequence/label NPY files."""
-
 from pathlib import Path
 
 import numpy as np
@@ -8,7 +6,6 @@ from torch.utils.data import Dataset
 
 from src.data.electrode_geometry import (
     resolve_channel_coordinates,
-    resolve_channel_regions,
 )
 
 
@@ -50,16 +47,10 @@ class ISRUCDataset(Dataset):
         self.channel_coordinates, _ = resolve_channel_coordinates(
             self.channel_names
         )
-        self.channel_region_ids = resolve_channel_regions(
-            self.channel_names
-        )
         self.channel_validity = torch.ones(6, dtype=torch.bool)
 
     def __len__(self):
         return len(self.samples)
-
-    def enable_coordinate_only_channels(self):
-        """ISRUC already enables all six coordinate-resolved channels."""
 
     def __getitem__(self, index):
         sequence_path, label_path, subject_id = self.samples[index]
@@ -77,7 +68,6 @@ class ISRUCDataset(Dataset):
         return {
             "x": torch.from_numpy(signal.copy()) / 100.0,
             "channel_coordinates": self.channel_coordinates,
-            "channel_region_ids": self.channel_region_ids,
             "channel_validity": self.channel_validity,
             "label": torch.from_numpy(labels.copy()),
             "subject_id": subject_id,

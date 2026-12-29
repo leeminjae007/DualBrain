@@ -1,12 +1,12 @@
-"""Pure functions for factorized spherical-harmonic positional encoding."""
-
 import math
 
 import torch
+from torch import nn
+
+from src.modules.normalization import RMSNorm
 
 
 def sinusoidal_values(values, dim, max_period, dtype):
-    """Encode arbitrary temporal coordinates with the canonical SinCos basis."""
     half = (dim + 1) // 2
     frequencies = torch.exp(
         -math.log(max_period)
@@ -18,7 +18,6 @@ def sinusoidal_values(values, dim, max_period, dtype):
 
 
 def sinusoidal_positions(length, dim, max_period, device, dtype):
-    """Return deterministic temporal sinusoidal positions ``[T, D_t]``."""
     return sinusoidal_values(
         torch.arange(length, device=device), dim, max_period, dtype
     )
@@ -50,7 +49,6 @@ def _associated_legendre(degree, order, cosine_theta):
 
 
 def real_spherical_harmonic_features(coordinates, max_degree=4):
-    """Evaluate the fixed real SH basis for coordinates ``[..., C, 3]``."""
     xyz = coordinates.detach().float()
     xyz = xyz / xyz.norm(dim=-1, keepdim=True).clamp_min(1e-8)
     x, y, z = xyz.unbind(dim=-1)
@@ -84,15 +82,7 @@ def real_spherical_harmonic_features(coordinates, max_degree=4):
             features.append(basis)
     return torch.stack(features, dim=-1)
 
-
-
-from torch import nn
-from src.modules.normalization import RMSNorm
-
-
 class PositionEmbedding(nn.Module):
-    """좌표의 SH와 시점의 SinCos를 연결한 뒤 GELU → RMSNorm을 적용한다."""
-
     def __init__(self, spatial_dim, temporal_dim, max_period, epsilon):
         super().__init__()
         self.temporal_dim = temporal_dim
@@ -100,12 +90,8 @@ class PositionEmbedding(nn.Module):
         self.projection = nn.Linear(25, spatial_dim, bias=False)
         self.activation = nn.GELU()
         self.norm = RMSNorm(spatial_dim + temporal_dim, epsilon)
-        self.spatial_dim = spatial_dim
-        self.capture = False
-        self.diagnostics = {}
 
     def forward(self, coordinates, batch, patches, dtype):
-        # 좌표 [C,3] 또는 [B,C,3] → SH [*,C,25] → [*,C,D_s].
         basis = real_spherical_harmonic_features(coordinates, max_degree=4)
         spatial = self.projection(basis).to(dtype=dtype)
         if spatial.ndim == 2:
@@ -120,11 +106,4 @@ class PositionEmbedding(nn.Module):
         positions = torch.cat((spatial, temporal), dim=-1)
         positions = self.activation(positions)
         positions = self.norm(positions)
-        if self.capture:
-            values = positions.detach().float()
-            self.diagnostics = {
-                "post_transform_total_rms": values.square().mean().sqrt(),
-                "post_transform_spatial_rms": values[..., :self.spatial_dim].square().mean().sqrt(),
-                "post_transform_temporal_rms": values[..., self.spatial_dim:].square().mean().sqrt(),
-            }
         return positions.expand(batch, -1, -1, -1)

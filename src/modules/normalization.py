@@ -1,5 +1,3 @@
-"""마지막 feature 축을 FP32로 RMS 정규화한다."""
-
 import torch
 from torch import nn
 

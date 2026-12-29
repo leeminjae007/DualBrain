@@ -1,84 +1,155 @@
-"""True는 선택된 token이다. Geometry는 합집합, 기존 I-JEPA는 블록별 target을 반환한다."""
-
 import math
+import numpy as np
 import torch
-
-from src.modules.geometry_masking import GeometryTubeletMaskingPolicy
-
-
-def block_size(channels, patches, scale, aspect, device):
-    ratio = torch.empty((), device=device).uniform_(*scale).item()
-    aspect_ratio = torch.empty((), device=device).uniform_(*aspect).item()
-    area = channels * patches * ratio
-    height = int(round(math.sqrt(area * aspect_ratio)))
-    width = int(round(math.sqrt(area / aspect_ratio)))
-    return max(1, min(height, channels - 1)), max(1, min(width, patches - 1))
+import torch.nn.functional as F
 
 
-def rectangle(channels, patches, height, width, device):
-    top = int(torch.randint(0, channels - height + 1, (), device=device).item())
-    left = int(torch.randint(0, patches - width + 1, (), device=device).item())
-    mask = torch.zeros(channels, patches, dtype=torch.bool, device=device)
-    mask[top:top + height, left:left + width] = True
-    return mask
+class GeometryTubeletMaskingPolicy:
+    def __init__(
+        self,
+        mask_ratio,
+        min_radius_degrees,
+        max_radius_degrees,
+        min_time_patches,
+        max_time_patches,
+    ):
+        self.mask_ratio = float(mask_ratio)
+        self.min_radius = float(min_radius_degrees)
+        self.max_radius = float(max_radius_degrees)
+        if not 0.0 < self.min_radius <= self.max_radius < 180.0:
+            raise ValueError("geometry radii must satisfy 0 < min <= max < 180")
+        self.min_time_patches = int(min_time_patches)
+        self.max_time_patches = int(max_time_patches)
+        if not 0.0 < self.mask_ratio < 1.0:
+            raise ValueError("mask_ratio must be between zero and one")
+        if not 1 <= self.min_time_patches <= self.max_time_patches:
+            raise ValueError("time spans must satisfy 1 <= min <= max")
+
+    @staticmethod
+    def _coordinates(channel_coordinates, batch, channels):
+        if channel_coordinates is None:
+            raise ValueError("geometry_tubelet masking requires channel coordinates")
+        coordinates = channel_coordinates.detach().float().cpu()
+        if not torch.isfinite(coordinates).all():
+            raise ValueError("channel coordinates must be finite")
+        norms = coordinates.norm(dim=-1)
+        if (norms <= 0).any():
+            raise ValueError("channel coordinates must be nonzero")
+        if coordinates.ndim == 2:
+            if coordinates.shape != (channels, 3):
+                raise ValueError(
+                    "channel_coordinates must have shape [C,3] or [B,C,3]"
+                )
+            return F.normalize(coordinates, dim=-1).unsqueeze(0).expand(batch, -1, -1)
+        if coordinates.shape != (batch, channels, 3):
+            raise ValueError("channel_coordinates must have shape [C,3] or [B,C,3]")
+        return F.normalize(coordinates, dim=-1)
+
+    def _sample_one(self, spatial_distances, patches, target_count, rng):
+        channels = spatial_distances.shape[0]
+        target = np.zeros((channels, patches), dtype=np.bool_)
+        max_attempts = channels * patches * 8
+
+        for _ in range(max_attempts):
+            remaining = target_count - int(target.sum())
+            if remaining == 0:
+                break
+            center = int(rng.integers(0, channels))
+            radius = math.radians(float(rng.uniform(self.min_radius, self.max_radius)))
+            duration = int(rng.integers(
+                self.min_time_patches,
+                min(self.max_time_patches, patches) + 1,
+            ))
+            start = int(rng.integers(0, patches - duration + 1))
+            stop = start + duration
+
+            spatial_distance = spatial_distances[center]
+            selected_channels = np.zeros(channels, dtype=np.bool_)
+            selected_channels[:] = spatial_distance <= radius
+            selected_channels[center] = True
+            proposal = np.zeros_like(target)
+            proposal[:, start:stop] = selected_channels[:, None]
+            proposal &= ~target
+            candidate_count = int(proposal.sum())
+            if candidate_count == 0:
+                continue
+
+            if candidate_count > remaining:
+                indices = np.argwhere(proposal)
+                temporal_center = (start + stop - 1) / 2.0
+                spatial_score = spatial_distance[indices[:, 0]] / max(radius, 1e-8)
+                temporal_scale = max(duration / 2.0, 1.0)
+                temporal_score = (
+                    np.abs(indices[:, 1] - temporal_center) / temporal_scale
+                )
+                tie_break = rng.random(candidate_count) * 1e-6
+                order = np.argsort(spatial_score + temporal_score + tie_break)
+                keep = indices[order[:remaining]]
+                proposal.fill(False)
+                proposal[keep[:, 0], keep[:, 1]] = True
+
+            target |= proposal
+            if int(target.sum()) == target_count:
+                break
+
+        if int(target.sum()) != target_count:
+            raise RuntimeError("geometry tubelet masking failed to reach target ratio")
+        return target
+
+    def __call__(
+        self,
+        batch_size,
+        num_latents,
+        num_patches,
+        valid_token_mask,
+        channel_coordinates=None,
+        generator=None,
+    ):
+        batch, channels, patches = int(batch_size), int(num_latents), int(num_patches)
+        if valid_token_mask.dtype != torch.bool or valid_token_mask.shape != (batch, channels, patches):
+            raise ValueError("geometry masking requires a boolean [B,C,T] valid mask")
+        if not valid_token_mask.all():
+            raise ValueError("geometry masking requires the fixed valid pretraining grid")
+        if self.min_time_patches > patches:
+            raise ValueError("minimum tubelet time span exceeds the patch grid")
+        coordinates = GeometryTubeletMaskingPolicy._coordinates(channel_coordinates, batch, channels)
+        coordinate_array = coordinates.numpy()
+        cosine = np.matmul(coordinate_array, coordinate_array.transpose(0, 2, 1))
+        spatial_distances = np.arccos(np.clip(cosine, -1.0, 1.0))
+        numpy_seed = int(torch.randint(
+            0,
+            torch.iinfo(torch.int64).max,
+            (),
+            generator=generator,
+            dtype=torch.int64,
+        ).item())
+        rng = np.random.default_rng(numpy_seed)
+        total = channels * patches
+        target_count = round(total * self.mask_ratio)
+        if not 0 < target_count < total:
+            raise ValueError("mask_ratio leaves no context or target tokens")
+
+        masks = []
+        for batch_index in range(batch):
+            masks.append(self._sample_one(spatial_distances[batch_index], patches, target_count, rng))
+
+        target_mask = torch.from_numpy(np.stack(masks)).to(valid_token_mask.device)
+        context_mask = valid_token_mask & ~target_mask
+        return {
+            "context_mask": context_mask,
+            "target_mask": target_mask,
+            "target_blocks": target_mask[:, None],
+            "target_token_valid": torch.ones(batch, 1, target_count, dtype=torch.bool,
+                                             device=valid_token_mask.device),
+        }
 
 
 def make_masks(batch, channels, patches, config, device, channel_coordinates=None):
-    policy = config.get("policy", "ijepa_multiblock")
-    if policy == "geometry_tubelet":
-        if "radius_m" in config:
-            raise ValueError("fixed-metric-radius masking is no longer supported")
-        geometry = GeometryTubeletMaskingPolicy(
-            config["mask_ratio"], config.get("min_radius_degrees"), config.get("max_radius_degrees"),
-            config["min_time_patches"], config["max_time_patches"],
-            distance_metric=config.get("distance_metric", "euclidean_m"),
-            spatial_selection=config.get("spatial_selection", "nearest_channels"),
-            min_channels=config.get("min_channels", 3), max_channels=config.get("max_channels", 7))
-        valid = torch.ones(batch, channels, patches, dtype=torch.bool, device=device)
-        return geometry(batch, channels, patches, valid, channel_coordinates)
-    if policy != "ijepa_multiblock":
-        raise ValueError("unsupported masking policy: " + str(policy))
-
-    target_size = block_size(channels, patches, config["target_scale"],
-                             config["target_aspect_ratio"], device)
-    aspect = (channels / patches, channels / patches)
-    context_size = block_size(channels, patches, config["context_scale"], aspect, device)
-    targets = []
-    contexts = []
-    for _ in range(batch):
-        blocks = []
-        for _ in range(config["num_target_blocks"]):
-            blocks.append(rectangle(channels, patches, *target_size, device))
-        blocks = torch.stack(blocks)
-        target_union = blocks.any(dim=0)
-        best_count = -1
-        for _ in range(20):
-            candidate = rectangle(channels, patches, *context_size, device)
-            candidate = candidate & ~target_union
-            count = int(candidate.sum())
-            if count > best_count:
-                best_context = candidate
-                best_count = count
-            if count >= config["min_context_tokens"]:
-                break
-        assert best_count >= config["min_context_tokens"]
-        targets.append(blocks)
-        contexts.append(best_context)
-    minimum = channels * patches
-    for context in contexts:
-        minimum = min(minimum, int(context.sum()))
-    trimmed = []
-    for context in contexts:
-        indices = context.flatten().nonzero(as_tuple=False).flatten()[:minimum]
-        mask = torch.zeros_like(context).flatten()
-        mask[indices] = True
-        trimmed.append(mask.reshape_as(context))
-    target_blocks = torch.stack(targets)
-    counts = target_blocks.flatten(2).sum(dim=2)
-    width = int(counts.max())
-    target_valid = torch.arange(width, device=device)[None, None] < counts[:, :, None]
-    return {"context_mask": torch.stack(trimmed), "target_blocks": target_blocks,
-            "target_mask": target_blocks.any(dim=1), "target_token_valid": target_valid}
+    geometry = GeometryTubeletMaskingPolicy(
+        config["mask_ratio"], config["min_radius_degrees"], config["max_radius_degrees"],
+        config["min_time_patches"], config["max_time_patches"])
+    valid = torch.ones(batch, channels, patches, dtype=torch.bool, device=device)
+    return geometry(batch, channels, patches, valid, channel_coordinates)
 
 
 def gather_targets(grid, blocks):
@@ -95,6 +166,5 @@ def gather_targets(grid, blocks):
 
 
 def gather_context(grid, context_mask):
-    count = int(context_mask[0].sum())
     selected = grid.flatten(1, 2)[context_mask.flatten(1)]
-    return selected.reshape(grid.shape[0], count, grid.shape[-1])
+    return selected.reshape(grid.shape[0], -1, grid.shape[-1])

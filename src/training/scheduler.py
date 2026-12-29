@@ -1,11 +1,7 @@
-"""Learning-rate schedule used by downstream fine-tuning."""
-
 import math
 
 
 class GroupCosineScheduler:
-    """Cosine schedule that preserves optimizer-group base learning rates."""
-
     def __init__(self, optimizer, total_steps, min_learning_rate):
         self.optimizer = optimizer
         self.total_steps = int(total_steps)
