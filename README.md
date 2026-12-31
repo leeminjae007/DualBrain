@@ -13,7 +13,7 @@
 [![Python 3.9](https://img.shields.io/badge/Python-3.9-3776AB?style=flat-square&logo=python&logoColor=white)](environment.yml)
 [![PyTorch 2.0.1](https://img.shields.io/badge/PyTorch-2.0.1-EE4C2C?style=flat-square&logo=pytorch&logoColor=white)](requirements.txt)
 
-[Paper](https://openreview.net/forum?id=1nCeO53bQq) · [PDF](https://openreview.net/pdf?id=1nCeO53bQq) · [AIMS Lab](https://sites.google.com/view/khu-aims/publications/conferences) · [Quick start](#quick-start) · [Citation](#citation)
+[Paper](https://openreview.net/forum?id=1nCeO53bQq) · [PDF](https://openreview.net/pdf?id=1nCeO53bQq) · [AIMS Lab](https://sites.google.com/view/khu-aims/publications/conferences) · [Quick start](#quick-start) · [License](#license) · [Citation](#citation)
 
 <img src="assets/overview.png" width="100%" alt="DualBrain encodes EEG patches with temporal and frequency features and electrode positions. Two paths apply spatial and temporal attention in opposite orders. A gate combines their outputs before a decoder reconstructs masked patches.">
 
@@ -129,6 +129,11 @@ DualBrain/
 │   └── training/     # Training loops, metrics and checkpoints
 └── assets/           # Architecture overview
 ```
+
+## License
+
+- **Code** — The DualBrain source code is licensed under the [Apache License 2.0](LICENSE).
+- **Pretrained weights** — The DualBrain pretrained weights are licensed under [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/), which permits noncommercial use with attribution.
 
 ## Citation
 
